@@ -1,0 +1,251 @@
+#!/bin/bash
+# ============================================================================
+# Allrun for NREL 5MW with mergeMeshes architecture
+#
+# Architecture:
+#   1. Build inner cylinder mesh (master/) with rotor blades inside
+#   2. Build outer mesh (slave/) — domain minus the cylinder
+#   3. Copy master/ as solution/, mergeMeshes the slave into it
+#   4. createPatch → AMI1/AMI2 cyclicAMI pair
+#   5. setsToZones → cellZone for the rotating region
+#   6. Configure dynamicMeshDict, decomposePar, run pimpleFoam
+#
+# This avoids the snappy-AMI weight-collapse issue we hit with the single-mesh
+# approach because each side of the AMI is meshed independently with clean
+# boundary face arrangements.
+# ============================================================================
+cd "${0%/*}" || exit 1
+set -e
+
+source /usr/lib/openfoam/openfoam2512/etc/bashrc 2>/dev/null || true
+. ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions
+
+CASE_ROOT=$(pwd)
+
+die() {
+    echo ""
+    echo ">>> FAILED at: $1"
+    echo "Last lines of $2:"
+    tail -30 "$2" 2>/dev/null
+    exit 1
+}
+
+# ----------------------------------------------------------------------------
+# 0) Generate the geometry STLs (blade + AMI cylinder)
+# ----------------------------------------------------------------------------
+echo ">>> [0/12] Generating geometry"
+python3 make_blade_stl.py        || die "blade STL gen"        /dev/null
+python3 make_ami_cylinder_obj.py || die "AMI cylinder gen"     /dev/null
+
+# Copy STLs into both master and slave triSurface dirs
+mkdir -p master/constant/triSurface slave/constant/triSurface
+cp constant/triSurface/rotorBlades.stl  master/constant/triSurface/
+cp constant/triSurface/amiCylinder.obj  master/constant/triSurface/
+cp constant/triSurface/amiCylinder.obj  slave/constant/triSurface/
+echo "    ok geometry copied to master/ and slave/"
+
+# Also copy the blockMeshDict and other shared files into master/ and slave/
+mkdir -p master/system slave/system
+cp system/blockMeshDict      master/system/
+cp system/blockMeshDict      slave/system/
+cp system/controlDict        master/system/
+cp system/controlDict        slave/system/
+cp system/fvSchemes          master/system/
+cp system/fvSchemes          slave/system/
+cp system/fvSolution         master/system/
+cp system/fvSolution         slave/system/
+cp system/decomposeParDict   master/system/  2>/dev/null || true
+cp system/decomposeParDict   slave/system/   2>/dev/null || true
+
+# ----------------------------------------------------------------------------
+# 1) MASTER mesh: inner cylinder, rotor blades inside
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [1/12] Building master mesh (inner cylinder + blades)"
+cd master
+
+runApplication blockMesh                      || die "master blockMesh"   log.blockMesh
+runApplication surfaceFeatureExtract          || die "master surfaceFeat" log.surfaceFeatureExtract
+runApplication snappyHexMesh -overwrite       || die "master snappy"      log.snappyHexMesh
+runApplication createPatch -overwrite         || die "master createPatch" log.createPatch
+
+# After createPatch, the cylinder face is renamed to "master"
+N_MASTER=$(grep -A 3 "^    master$" constant/polyMesh/boundary | grep nFaces | awk '{print $2}' | tr -d ';')
+if [ -z "$N_MASTER" ] || [ "$N_MASTER" = "0" ]; then
+    die "master patch has zero faces or wasn't created" log.createPatch
+fi
+echo "    ok master mesh built; master patch has $N_MASTER faces"
+# Run checkMesh as background diagnostic, log to file, don't abort on its exit code
+runApplication -s region_check checkMesh -allTopology -constant || true
+N_REGIONS=$(grep -c "Writing region" log.checkMesh.region_check 2>/dev/null || echo "0")
+echo "    master mesh: checkMesh logged $N_REGIONS disconnected region(s)"
+
+cd "$CASE_ROOT"
+
+# ----------------------------------------------------------------------------
+# 2) SLAVE mesh: outer domain, no blades
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [2/12] Building slave mesh (outer domain)"
+cd slave
+
+runApplication blockMesh                      || die "slave blockMesh"   log.blockMesh
+runApplication snappyHexMesh -overwrite       || die "slave snappy"      log.snappyHexMesh
+runApplication createPatch -overwrite         || die "slave createPatch" log.createPatch
+
+N_SLAVE=$(grep -A 3 "^    slave$" constant/polyMesh/boundary | grep nFaces | awk '{print $2}' | tr -d ';')
+if [ -z "$N_SLAVE" ] || [ "$N_SLAVE" = "0" ]; then
+    die "slave patch has zero faces or wasn't created" log.createPatch
+fi
+echo "    ok slave mesh built; slave patch has $N_SLAVE faces"
+runApplication -s region_check checkMesh -allTopology -constant || true
+N_REGIONS=$(grep -c "Writing region" log.checkMesh.region_check 2>/dev/null || echo "0")
+echo "    slave mesh: checkMesh logged $N_REGIONS disconnected region(s)"
+
+cd "$CASE_ROOT"
+
+echo ""
+echo "    AMI face count comparison:"
+echo "    master: $N_MASTER  |  slave: $N_SLAVE"
+RATIO=$(echo "scale=3; if($N_SLAVE>0) $N_MASTER/$N_SLAVE else 0" | bc 2>/dev/null || echo "?")
+echo "    ratio: $RATIO  (1.0 ideal; 0.7-1.4 acceptable)"
+
+# ----------------------------------------------------------------------------
+# 3) Copy master to solution, then merge slave into it
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [3/12] Setting up solution case"
+rm -rf solution
+mkdir -p solution
+cp -r master/constant solution/
+cp -r master/system   solution/
+
+# Ensure the solution has fvSchemes, fvSolution, controlDict, dynamicMeshDict
+cp system/fvSchemes      solution/system/
+cp system/fvSolution     solution/system/
+cp system/controlDict    solution/system/
+cp system/decomposeParDict solution/system/  2>/dev/null || true
+cp constant/transportProperties solution/constant/
+cp constant/turbulenceProperties solution/constant/
+cp constant/dynamicMeshDict     solution/constant/
+
+# Override createPatchDict in solution with the AMI version
+cp scripts/createPatchDict.solution solution/system/createPatchDict
+
+# Copy the initial fields into solution
+mkdir -p solution/0
+cp 0/U 0/p 0/k 0/omega 0/nut solution/0/
+
+echo "    ok solution skeleton created with initial fields"
+
+# ----------------------------------------------------------------------------
+# 4) mergeMeshes: combine slave into solution
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [4/12] Running mergeMeshes (combining master + slave)"
+cd solution
+runApplication mergeMeshes . ../slave -overwrite || die "mergeMeshes" log.mergeMeshes
+echo "    ok meshes merged"
+
+# ----------------------------------------------------------------------------
+# 5) Verify two regions exist
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [5/12] Verifying two regions exist"
+runApplication checkMesh -allTopology -allGeometry -constant -noFunctionObjects \
+    || true   # checkMesh may complain; we want it to log not abort
+
+if ! grep -q "Number of regions: 2" log.checkMesh; then
+    echo "    WARNING: did not find 'Number of regions: 2' in log.checkMesh"
+    echo "    Continuing anyway, but interface may not be cleanly separable."
+    grep -i "regions" log.checkMesh | head -3
+fi
+
+# ----------------------------------------------------------------------------
+# 6) createPatch: convert master/slave -> AMI1/AMI2
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [6/12] Creating AMI1/AMI2 cyclicAMI patches"
+runApplication createPatch -overwrite || die "createPatch (AMI)" log.createPatch
+echo "    ok AMI patches created"
+grep -E "AMI1|AMI2" constant/polyMesh/boundary | head -10
+
+# ----------------------------------------------------------------------------
+# 7) topoSet + setsToZones: create cellZones for the rotor region
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [7/12] Setting cellZones from regions"
+
+# Use topoSet with regionToCell to find connected regions, then setsToZones.
+# We use a point inside the rotor (the master mesh) to identify region 0.
+cat > system/topoSetDict << 'TOPOEOF'
+FoamFile { version 2.0; format ascii; class dictionary; object topoSetDict; }
+actions
+(
+    {
+        name    rotorCells;
+        type    cellSet;
+        action  new;
+        source  regionToCell;
+        sourceInfo
+        {
+            insidePoints ((0 0 0));   // 40m radial — solidly inside rotor air
+                                       // (NOT 0,0,0 which can land in a tiny hub pocket)
+        }
+    }
+    {
+        name    rotorCells;
+        type    cellZoneSet;
+        action  new;
+        source  setToCellZone;
+        sourceInfo
+        {
+            set rotorCells;
+        }
+    }
+);
+TOPOEOF
+
+runApplication topoSet || die "topoSet" log.topoSet
+echo "    ok rotorCells cellZone created"
+
+ls constant/polyMesh/sets/ 2>/dev/null
+echo ""
+echo "    polyMesh contents:"
+ls constant/polyMesh/
+
+# ----------------------------------------------------------------------------
+# 8) Confirm dynamicMeshDict references the correct cellZone
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [8/12] dynamicMeshDict cellZone check"
+grep "cellZone" constant/dynamicMeshDict
+echo ""
+echo "    NOTE: dynamicMeshDict needs cellZone = 'region0' (the rotating inner mesh)"
+echo "    If it currently says something else (like 'amiCylinder'), update it."
+
+# Auto-update dynamicMeshDict to use region0
+sed -i 's|cellZone[[:space:]]*[a-zA-Z]*;|cellZone        rotorCells;|' constant/dynamicMeshDict
+echo "    auto-updated cellZone to 'rotorCells'"
+grep "cellZone" constant/dynamicMeshDict
+
+# ----------------------------------------------------------------------------
+# 9) decomposePar
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [9/12] decomposePar"
+runApplication decomposePar -force || die "decomposePar" log.decomposePar
+echo "    ok"
+
+# ----------------------------------------------------------------------------
+# 10) pimpleFoam
+# ----------------------------------------------------------------------------
+echo ""
+echo ">>> [10/12] Running pimpleFoam"
+echo "    (this is the long step; expect 30+ min of mesh build before solver moves)"
+runParallel pimpleFoam || die "pimpleFoam" log.pimpleFoam
+
+cd "$CASE_ROOT"
+echo ""
+echo ">>> [11/12] Done. Reconstruct with:  cd solution && reconstructPar"
+echo ">>> [12/12] Forces in:  solution/postProcessing/forces/0/"

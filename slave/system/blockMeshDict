@@ -1,0 +1,72 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2512                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+scale   1.0;
+
+// Domain: 4D upstream, 8D downstream, 2.5D cross-stream (D = 126 m)
+//   x: -250 .. 750  (wind in +x)
+//   y: -200 .. 200
+//   z: -200 .. 200
+// Background mesh ~6 m cells; snappy refines down to <0.5 m near blades.
+
+vertices
+(
+    (-250 -200 -200)   //0
+    ( 750 -200 -200)   //1
+    ( 750  200 -200)   //2
+    (-250  200 -200)   //3
+    (-250 -200  200)   //4
+    ( 750 -200  200)   //5
+    ( 750  200  200)   //6
+    (-250  200  200)   //7
+);
+
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) (167 67 67) simpleGrading (1 1 1)
+);
+
+edges ();
+
+boundary
+(
+    inlet
+    {
+        type    patch;
+        faces   ( (0 4 7 3) );
+    }
+    outlet
+    {
+        type    patch;
+        faces   ( (1 2 6 5) );
+    }
+    farfield
+    {
+        type    patch;
+        faces
+        (
+            (3 7 6 2)   // top
+            (0 1 5 4)   // bottom
+            (0 3 2 1)   // back
+            (4 5 6 7)   // front
+        );
+    }
+);
+
+mergePatchPairs ();
+
+
+// ************************************************************************* //

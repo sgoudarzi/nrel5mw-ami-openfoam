@@ -1,0 +1,28 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| Master createPatchDict
+| After snappy makes the inner mesh, the cylinder surface is named "amiCylinder".
+| Rename it to "master" for clarity, and make sure it's type "patch" 
+| (will be converted to cyclicAMI later in the solution case).
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      createPatchDict;
+}
+
+pointSync false;
+
+patches
+(
+    {
+        name            master;
+        patchInfo
+        {
+            type        patch;
+        }
+        constructFrom   patches;
+        patches         (amiCylinder);
+    }
+);

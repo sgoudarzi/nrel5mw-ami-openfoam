@@ -1,0 +1,95 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| SLAVE snappyHexMeshDict
+| Builds the stator mesh: cells OUTSIDE the AMI cylinder, no rotor.
+| - locationInMesh is OUTSIDE the cylinder (somewhere in farfield)
+| - Only includes the cylinder STL (no blades)
+| - The cylinder surface becomes the patch named "slave"
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      snappyHexMeshDict;
+}
+
+castellatedMesh true;
+snap            true;
+addLayers       false;
+
+geometry
+{
+    amiCylinder
+    {
+        type triSurfaceMesh;
+        file "amiCylinder.obj";
+    }
+
+    wakeRegion
+    {
+        type        searchableCylinder;
+        point1      (  5  0  0);
+        point2      (300  0  0);
+        radius      90;
+    }
+}
+
+castellatedMeshControls
+{
+    maxLocalCells   2000000;
+    maxGlobalCells  4000000;
+    minRefinementCells 0;
+    nCellsBetweenLevels 5;
+
+    features ();
+
+    refinementSurfaces
+    {
+        amiCylinder
+        {
+            // Bumped to level (3 3) to match master cylinder face count.
+            // Master with level-3 rotorVolume refinement produces ~59k cyl faces.
+            // Slave needs matching density for AMI weights to be healthy.
+            level (3 3);
+            patchInfo { type patch; }
+        }
+    }
+
+    refinementRegions
+    {
+        wakeRegion       { mode inside; levels ((1E15 1)); }
+    }
+
+    resolveFeatureAngle 30;
+    locationInMesh   (-200 0 0);   // OUTSIDE cylinder, in upstream farfield
+    allowFreeStandingZoneFaces false;
+}
+
+snapControls
+{
+    nSmoothPatch        3;
+    tolerance           2.0;
+    nSolveIter          50;
+    nRelaxIter          5;
+    nFeatureSnapIter    10;
+    implicitFeatureSnap false;
+    explicitFeatureSnap true;
+    multiRegionFeatureSnap false;
+}
+
+addLayersControls
+{
+    relativeSizes       true;
+    expansionRatio      1.2;
+    finalLayerThickness 0.5;
+    minThickness        0.1;
+    layers {}
+}
+
+meshQualityControls
+{
+    #include "meshQualityDict"
+}
+
+writeFlags ( scalarLevels );
+mergeTolerance 1e-6;

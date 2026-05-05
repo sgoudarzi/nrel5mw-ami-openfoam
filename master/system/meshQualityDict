@@ -1,0 +1,27 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| meshQualityDict - included by snappyHexMeshDict
+| TIGHTENED to reject bad-tet faces that crash pimpleFoam.
+\*---------------------------------------------------------------------------*/
+#includeEtc "caseDicts/meshQualityDict"
+
+// Override defaults - tighter than before
+maxNonOrtho           65;
+maxBoundarySkewness   20;
+maxInternalSkewness   4;
+maxConcave            80;
+minVol                1e-13;
+minTetQuality         1e-15;   // was -1; force snappy to reject negative-volume tets
+minArea               -1;
+minTwist              0.02;
+minDeterminant        0.01;    // was 0.001; reject more degenerate cells
+minFaceWeight         0.05;
+minVolRatio           0.01;
+minTriangleTwist      -1;
+nSmoothScale          5;       // was 4; more snap iterations
+errorReduction        0.75;
+
+relaxed
+{
+    maxNonOrtho 75;
+    minTetQuality 1e-30;       // even relaxed mode keeps positive
+}

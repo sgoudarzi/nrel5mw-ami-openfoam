@@ -1,0 +1,82 @@
+/*--------------------------------*- C++ -*----------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      fvSolution;
+}
+
+solvers
+{
+    pcorr
+    {
+        solver          GAMG;
+        tolerance       1e-2;
+        relTol          0;
+        smoother        DICGaussSeidel;
+        cacheAgglomeration no;
+        maxIter         50;
+    }
+    pcorrFinal { $pcorr; }
+
+    p
+    {
+        $pcorr;
+        tolerance       1e-5;
+        relTol          0.01;
+    }
+    pFinal
+    {
+        $p;
+        tolerance       1e-6;
+        relTol          0;
+    }
+
+    "(U|k|omega)"
+    {
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-6;
+        relTol          0.1;
+    }
+    "(U|k|omega)Final"
+    {
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-6;
+        relTol          0;
+    }
+}
+
+PIMPLE
+{
+    correctPhi              true;
+    momentumPredictor       false;
+    turbOnFinalIterOnly     false;
+    consistent              true;
+    nNonOrthogonalCorrectors 0;
+    nOuterCorrectors        4;
+    nCorrectors             2;
+    moveMeshOuterCorrectors yes;
+
+    outerCorrectorResidualControl
+    {
+        p { relTol 0; tolerance 1e-3; }
+        U { relTol 0; tolerance 1e-3; }
+    }
+}
+
+relaxationFactors
+{
+    fields
+    {
+        p       0.85;
+        pFinal  1.0;
+    }
+    equations
+    {
+        "(k|omega|U)"       0.8;
+        "(k|omega|U)Final"  1.0;
+    }
+}

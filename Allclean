@@ -1,0 +1,28 @@
+#!/bin/bash
+# Wipes all generated files so ./Allrun starts from scratch.
+# Source-tracked files are left alone.
+
+cd "${0%/*}" || exit 1
+
+echo "Cleaning case..."
+
+# Mesh and snappy outputs
+rm -rf constant/polyMesh
+rm -rf constant/extendedFeatureEdgeMesh
+rm -rf constant/triSurface/*.stl
+rm -rf constant/triSurface/*.obj
+rm -rf constant/triSurface/*.eMesh
+rm -rf constant/cellToRegion        # stray file from earlier topoSet experiments
+
+# Parallel decomposition
+rm -rf processor*
+
+# Solver outputs
+rm -rf postProcessing
+rm -rf 0/uniform
+rm -rf 0.[0-9]*
+
+# Logs
+rm -f log.*
+
+echo "Case cleaned. Run ./Allrun to start fresh."

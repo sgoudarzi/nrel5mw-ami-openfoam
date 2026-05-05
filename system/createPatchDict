@@ -1,0 +1,56 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2512                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      createPatchDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Mirrors $FOAM_TUTORIALS/incompressible/pimpleFoam/RAS/propeller/system/createPatchDict.
+//
+// snappyHexMesh produced two boundary patches at the cellZone interface:
+//   amiCylinder        : master side (faces with owner cells INSIDE the cellZone)
+//   amiCylinder_slave  : slave  side (faces with owner cells OUTSIDE)
+// We rename them into a cyclicAMI pair so PIMPLE solves them as a sliding interface.
+
+pointSync false;
+
+patches
+(
+    {
+        // Master side
+        name            AMI1;
+        patchInfo
+        {
+            type                cyclicAMI;
+            matchTolerance      0.0001;
+            neighbourPatch      AMI2;
+            transform           noOrdering;        }
+        constructFrom patches;
+        patches (amiCylinder);
+    }
+
+    {
+        // Slave side
+        name            AMI2;
+        patchInfo
+        {
+            type                cyclicAMI;
+            matchTolerance      0.0001;
+            neighbourPatch      AMI1;
+            transform           noOrdering;        }
+        constructFrom patches;
+        patches (amiCylinder_slave);
+    }
+);
+
+
+// ************************************************************************* //

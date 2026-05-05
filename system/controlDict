@@ -1,0 +1,104 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2512                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     pimpleFoam;
+
+startFrom       latestTime;
+startTime       0;
+
+stopAt          endTime;
+endTime         10;          // ~6 revolutions at 12.1 RPM (one rev = 4.96 s)
+
+deltaT          0.0005;      // small initial dt for stable AMI startup
+
+writeControl    adjustable;
+writeInterval   0.5;         // ~50 frames per revolution
+
+purgeWrite      0;
+writeFormat     binary;
+writePrecision  8;
+writeCompression off;
+
+timeFormat      general;
+timePrecision   8;
+
+runTimeModifiable true;
+
+adjustTimeStep  yes;
+maxCo           0.5;           // conservative for AMI
+maxDeltaT       0.001;
+
+
+// =================== Function objects ===================
+functions
+{
+    forces
+    {
+        type            forces;
+        libs            (forces);
+        writeControl    timeStep;
+        writeInterval   1;
+        patches         (rotorBlades);
+        rho             rhoInf;
+        rhoInf          1.225;
+        CofR            (0 0 0);
+        log             true;
+    }
+
+    forceCoeffs
+    {
+        type            forceCoeffs;
+        libs            (forces);
+        writeControl    timeStep;
+        writeInterval   1;
+        patches         (rotorBlades);
+        rho             rhoInf;
+        rhoInf          1.225;
+        CofR            (0 0 0);
+        liftDir         (0 0 1);
+        dragDir         (1 0 0);
+        pitchAxis       (0 1 0);
+        magUInf         11.4;
+        lRef            63;
+        Aref            12468;
+        log             true;
+    }
+
+    yPlus
+    {
+        type            yPlus;
+        libs            (fieldFunctionObjects);
+        writeControl    writeTime;
+        patches         (rotorBlades);
+    }
+
+    Q
+    {
+        type            Q;
+        libs            (fieldFunctionObjects);
+        writeControl    writeTime;
+    }
+
+    vorticity
+    {
+        type            vorticity;
+        libs            (fieldFunctionObjects);
+        writeControl    writeTime;
+    }
+}
+
+
+// ************************************************************************* //

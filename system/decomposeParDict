@@ -1,0 +1,33 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2512                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      decomposeParDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+numberOfSubdomains  16;
+
+method              scotch;       // load-balanced for irregular AMI meshes
+
+// Keep the rotatingZone cells together on as few processors as possible.
+// Helps reduce inter-processor AMI traffic.
+constraints
+{
+    refinementHistory
+    {
+        type        refinementHistory;
+        enabled     true;
+    }
+}
+
+
+// ************************************************************************* //

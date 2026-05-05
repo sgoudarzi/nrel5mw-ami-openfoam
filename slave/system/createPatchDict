@@ -1,0 +1,27 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| Slave createPatchDict
+| After snappy makes the outer mesh, the cylinder surface is "amiCylinder".
+| Rename it to "slave" so it's distinct from the master patch when meshes merge.
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      createPatchDict;
+}
+
+pointSync false;
+
+patches
+(
+    {
+        name            slave;
+        patchInfo
+        {
+            type        patch;
+        }
+        constructFrom   patches;
+        patches         (amiCylinder);
+    }
+);

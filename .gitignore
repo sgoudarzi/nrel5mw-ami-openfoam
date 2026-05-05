@@ -1,0 +1,37 @@
+# Generated meshes (rebuilt by ./Allrun)
+master/constant/
+slave/constant/
+solution/
+
+# Solver output
+processor*/
+postProcessing/
+log.*
+
+# Snappy intermediate files
+constant/polyMesh/
+constant/extendedFeatureEdgeMesh/
+constant/cellToRegion
+constant/triSurface/*.stl
+constant/triSurface/*.obj
+constant/triSurface/*.eMesh
+
+# Time directories from solver
+0/uniform/
+0.[0-9]*/
+[1-9]*/
+
+# Debug/scratch
+badFaces
+illegalFaces
+*.tar.gz
+
+# Snappy intermediate outputs in subcase 0 dirs
+master/0/
+slave/0/
+
+# Backup files
+*.bak
+
+# Other geometry formats
+constant/triSurface/*.vtp

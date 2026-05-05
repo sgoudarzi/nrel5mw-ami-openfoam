@@ -1,0 +1,115 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| MASTER snappyHexMeshDict
+| Builds the rotor mesh: cells INSIDE the AMI cylinder, with rotor blades.
+| - locationInMesh is INSIDE the cylinder
+| - Includes blade STL (refined)
+| - The cylinder surface becomes the patch named "master"
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      snappyHexMeshDict;
+}
+
+castellatedMesh true;
+snap            true;
+addLayers       false;
+
+geometry
+{
+    rotorBlades
+    {
+        type triSurfaceMesh;
+        file "rotorBlades.stl";
+    }
+
+    amiCylinder
+    {
+        type triSurfaceMesh;
+        file "amiCylinder.obj";
+    }
+
+    rotorVolume
+    {
+        // Cylindrical refinement region covering the entire rotor interior.
+        // Slightly smaller than amiCylinder (R=67 vs 68) to avoid refining
+        // right at the AMI face which would create face-count mismatch with slave.
+        type        searchableCylinder;
+        point1      (-5  0 0);
+        point2      ( 5  0 0);
+        radius      67;
+    }
+}
+
+castellatedMeshControls
+{
+    maxLocalCells   4000000;
+    maxGlobalCells  10000000;
+    minRefinementCells 0;
+    nCellsBetweenLevels 5;
+
+    features
+    (
+        { file "rotorBlades.eMesh";  level 2; }
+    );
+
+    refinementSurfaces
+    {
+        rotorBlades
+        {
+            level (2 3);
+            patchInfo { type wall; }
+        }
+
+        amiCylinder
+        {
+            // Just snappy refines around the cylinder STL.
+            // locationInMesh decides which side to keep.
+            // The cylinder face becomes a boundary patch named "amiCylinder"
+            // automatically via the geometry's name.
+            level (1 1);
+            patchInfo { type patch; }
+        }
+    }
+
+    refinementRegions
+    {
+        rotorVolume     { mode inside; levels ((1E15 3)); }
+    }
+
+    resolveFeatureAngle 30;
+    locationInMesh   (0 0 0);                         // INSIDE cylinder (rotor centre)
+    locationsOutsideMesh ((100 0 0) (-200 0 0));      // OUTSIDE — force snappy to delete these
+    allowFreeStandingZoneFaces false;
+}
+
+snapControls
+{
+    nSmoothPatch        3;
+    tolerance           2.0;
+    nSolveIter          50;
+    nRelaxIter          5;
+    nFeatureSnapIter    10;
+    implicitFeatureSnap false;
+    explicitFeatureSnap true;
+    multiRegionFeatureSnap false;
+}
+
+addLayersControls
+{
+    relativeSizes       true;
+    expansionRatio      1.2;
+    finalLayerThickness 0.5;
+    minThickness        0.1;
+    layers {}
+}
+
+meshQualityControls
+{
+    #include "meshQualityDict"
+}
+
+writeFlags ( scalarLevels );
+mergeTolerance 1e-6;
