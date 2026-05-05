@@ -54,10 +54,17 @@ mdata = read_force_file(MOMENT_DAT)
 if fdata is None or mdata is None:
     raise SystemExit("Could not read force files")
 
+# Skip the first 5 timesteps - they contain numerical startup spikes
+# that swamp the y-axis scaling.
+SKIP = 5
+fdata = fdata[SKIP:]
+mdata = mdata[SKIP:]
+
 t      = fdata[:, 0]
 Fx_kN  = fdata[:, 1] / 1000.0
 Mx_kNm = mdata[:, 1] / 1000.0
 P_MW   = -mdata[:, 1] * OMEGA / 1e6
+print(f"  Skipped first {SKIP} timesteps (startup transient spikes)")
 
 print(f"  Read {len(t)} timesteps spanning t = {t[0]:.4f} to {t[-1]:.4f} s")
 
